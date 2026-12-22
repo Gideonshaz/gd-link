@@ -1,0 +1,20 @@
+﻿{
+    "version":  "0.3.1",
+    "license":  "MIT",
+    "files":  [
+                  "gd-link.mjs",
+                  "file-tools.mjs",
+                  "screen-tools.mjs",
+                  "screen-tools.ps1",
+                  "browser-bridge.mjs"
+              ],
+    "name":  "gd-link",
+    "type":  "module",
+    "description":  "GD Link on-demand remote support agent",
+    "engines":  {
+                    "node":  "\u003e=22"
+                },
+    "bin":  {
+                "gd-link":  "gd-link.mjs"
+            }
+}
