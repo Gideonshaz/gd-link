@@ -11,3 +11,9 @@ Pairing is one-time. Credentials are stored under the current user profile in `.
 Stop the agent with Ctrl+C. Remote graphical controls require an active Windows desktop session.
 
 Note: Avoid uploading any local pairing configurations, credentials or runtime logs.
+
+## Platform support
+The GD Link agent can start under Node.js on Android Termux for shell/file tools, but desktop screenshot, mouse, keyboard, and window operations are currently implemented for Windows only. They require an interactive Windows desktop session.
+
+## Chrome extension pairing
+Chrome browser control requires the separately installed, authorized GideonDev Commander Bridge extension. Set `GDLINK_BROWSER_TOKEN` or place a locally generated `browser-pair.json` containing a `token` in `~/.gd-link/`. Never commit real pairing tokens, device secrets, or credentials to this public repository. A previously embedded default browser token was removed; any installation using it should rotate its token.
