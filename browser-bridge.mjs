@@ -17,7 +17,7 @@ const MAX_MSG = 64 * 1024 * 1024;
 const PORT = Number(process.env.GDLINK_BROWSER_PORT || 8766);
 // Must match chrome-extension/pair.json that the installed extension was loaded with.
 const TOKEN_FILE = path.join(os.homedir(), ".gd-link", "browser-pair.json");
-let TOKEN = process.env.GDLINK_BROWSER_TOKEN || "hsGJ92ximKqRXOWUfoo1u5wMfnJ00mCy";
+let TOKEN = process.env.GDLINK_BROWSER_TOKEN || "";
 try {
   const j = JSON.parse(await fs.readFile(TOKEN_FILE, "utf8"));
   if (j.token) TOKEN = j.token;
@@ -298,3 +298,28 @@ const CMDS = {
 
 // The extension answers either a plain value, or {text, image} where image is base64 JPEG.
 // Shape it the way the hub already unwraps screenshots: {screenshot:{data,mimeType}, result:text}.
+export const browserHandlers = Object.fromEntries(
+  Object.entries(CMDS).map(([name, [command, timeout]]) => [
+    name,
+    async (args = {}) => {
+      if (name === "browser_status") {
+        return bridge.conn?.alive
+          ? { connected: true, mode: bridge.conn.constructor.name, version: bridge.conn.version }
+          : { connected: false, message: bridge.notConnected() };
+      }
+      const result = await bridge.call(command, args, timeout);
+      if (name === "browser_screenshot" || name === "browser_inspect" || name === "browser_open" ||
+          name === "browser_navigate" || name === "browser_click" || name === "browser_type" ||
+          name === "browser_key" || name === "browser_select" || name === "browser_scroll" ||
+          name === "browser_batch") {
+        if (result && typeof result === "object" && typeof result.image === "string") {
+          return {
+            result: result.text ?? "",
+            screenshot: { data: result.image, mimeType: "image/jpeg" }
+          };
+        }
+      }
+      return result;
+    }
+  ])
+);
