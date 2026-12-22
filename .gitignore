@@ -1,0 +1,9 @@
+﻿node_modules/
+.gd-link/
+config.json
+*.log
+*.bak
+*.zip
+*.token
+.env
+connection-status.json
