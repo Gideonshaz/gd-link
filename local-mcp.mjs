@@ -2,6 +2,8 @@
 // An AI app on this PC (Goose, etc.) starts this process and talks MCP over
 // stdin/stdout. No hub, no login, no network port: it can only reach this PC.
 import readline from "node:readline";
+import { FILE_TOOLS, NEW_TOOLS } from "./tool-defs.mjs";
+import { runTool } from "./history.mjs";
 
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const S = (description) => ({ type: "string", ...(description && { description }) });
@@ -9,21 +11,7 @@ const I = (description) => ({ type: "integer", ...(description && { description 
 const tool = (name, description, properties = {}, required = []) =>
   ({ name, description, inputSchema: { type: "object", properties, required } });
 
-const BASE = [
-  tool("run_command", "Run a shell command on this PC (PowerShell on Windows, bash elsewhere).",
-    { command: S(), cwd: S("Folder to run in"), timeout: I("Seconds, default 60") }, ["command"]),
-  tool("read_file", "Read a text file. offset is a 1-based line (negative = last N lines).",
-    { path: S(), offset: I(), limit: I("Default 300 lines") }, ["path"]),
-  tool("write_file", "Write a text file (creates folders). mode: rewrite or append.",
-    { path: S(), content: S(), mode: { type: "string", enum: ["rewrite", "append"] } }, ["path", "content"]),
-  tool("edit_block", "Replace an exact text block in a file. Fails without changing the file if the match count differs.",
-    { path: S(), old_text: S(), new_text: S(), expected_replacements: I("Default 1") }, ["path", "old_text", "new_text"]),
-  tool("read_multiple_files", "Read up to 20 text files in one call.",
-    { paths: { type: "array", items: { type: "string" } }, max_chars_per_file: I() }, ["paths"]),
-  tool("list_directory", "Compact folder listing. depth 1-3.", { path: S(), depth: I() }, ["path"]),
-  tool("search_files", "Search files by name pattern and/or text content.",
-    { path: S(), name_glob: S("e.g. *.txt"), contains: S(), max_results: I() }, ["path"]),
-];
+const BASE = [...FILE_TOOLS, ...NEW_TOOLS].filter((t) => t.name !== "shutdown"); // the app that started us also stops us
 
 const WT = S("Optional unique part of a window title: the returned screenshot shows only that window");
 const X = I("x in pixels on the LAST screenshot"), Y = I("y in pixels on the LAST screenshot");
@@ -74,9 +62,10 @@ export function runLocalMcp(handlers, version) {
   };
 
   const exec = async (name, args) => {
-    const r = await handlers[name](screenNames.has(name) ? toScreen(args) : args);
+    const r = await runTool(handlers, name, screenNames.has(name) ? toScreen(args) : args);
     const s = r?.screenshot?.data ? r.screenshot : r?.data && r?.mimeType ? r : null;
     if (!s) return [{ type: "text", text: typeof r === "string" ? r : JSON.stringify(r) }];
+    if (!screenNames.has(name)) return [{ type: "text", text: r.file || "Picture" }, { type: "image", mimeType: s.mimeType, data: s.data }];
     shot = { width: s.width, height: s.height, screen: s.screen };
     return [
       { type: "text", text: `${r.result ? r.result + ". " : ""}Screenshot is ${s.width}x${s.height}. Use its pixels for x,y.` },
@@ -87,7 +76,7 @@ export function runLocalMcp(handlers, version) {
   const call = async ({ name, arguments: args } = {}) => {
     try {
       if (!names.has(name)) throw new Error(`Unknown tool ${name}`);
-      const a = Object.fromEntries(Object.entries(args || {}).filter(([, v]) => v !== null));
+      const a = Object.fromEntries(Object.entries(args || {}).filter(([k, v]) => v !== null || (name === "set_config_value" && k === "value")));
       const need = tools.find((t) => t.name === name).inputSchema.required.filter((k) => a[k] === undefined);
       if (need.length) throw new Error(`Missing: ${need.join(", ")}`);
       if (!screenNames.has(name)) return { content: await exec(name, a) };

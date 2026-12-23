@@ -2,114 +2,20 @@
 import os from "node:os";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { spawn } from "node:child_process";
-import {editBlock, readMultipleFiles} from "./file-tools.mjs";
-import {captureScreen, screenInfo, listWindows, focusWindow, mouseMove, mouseClick, mouseDrag, mouseScroll, typeText, pressKey} from "./screen-tools.mjs";
 import net from "node:net";
 import {bridge, browserHandlers} from "./browser-bridge.mjs";
 import {runLocalMcp} from "./local-mcp.mjs";
+import {makeHandlers, stopAllSessions, VERSION} from "./handlers.mjs";
+import {runTool} from "./history.mjs";
 
 const DEFAULT_HUB = "https://gd-link.gideon-shaz.workers.dev";
 const DIR = path.join(os.homedir(), ".gd-link");
 const CFG = path.join(DIR, "config.json");
-const CAP = 20000;
 const WIN = process.platform === "win32";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const cap = (s) => (s.length > CAP ? s.slice(0, CAP) + `\n...[truncated ${s.length - CAP} chars]` : s);
 
 // ---------- tools the hub can call ----------
-const handlers = {
-  ...browserHandlers,
-  edit_block: editBlock,
-  read_multiple_files: readMultipleFiles,
-  get_screenshot: captureScreen,
-  screen_info: screenInfo,
-  list_windows: listWindows,
-  focus_window: focusWindow,
-  mouse_move: mouseMove,
-  mouse_click: mouseClick,
-  mouse_drag: mouseDrag,
-  mouse_scroll: mouseScroll,
-  type_text: typeText,
-  press_key: pressKey,
-  run_command: ({ command, cwd, timeout = 60 }) =>
-    new Promise((resolve) => {
-      const p = spawn(
-        WIN ? "powershell.exe" : "bash",
-        WIN ? ["-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; " + command] : ["-c", command],
-        { cwd: cwd || undefined, windowsHide: true }
-      );
-      let out = "";
-      const add = (d) => { if (out.length < CAP * 2) out += d; };
-      p.stdout.on("data", add);
-      p.stderr.on("data", add);
-      const t = setTimeout(() => {
-        out += `\n[timed out after ${timeout}s]`;
-        if (WIN) spawn("taskkill", ["/pid", String(p.pid), "/T", "/F"], { windowsHide: true });
-        else p.kill("SIGKILL");
-      }, timeout * 1000);
-      p.on("close", (code) => { clearTimeout(t); resolve(cap(`[exit ${code}]\n` + out)); });
-      p.on("error", (e) => { clearTimeout(t); resolve("spawn error: " + e.message); });
-    }),
-
-  async read_file({ path: f, offset = 1, limit = 300 }) {
-    const lines = (await fs.readFile(f, "utf8")).split(/\r?\n/);
-    const part = offset < 0 ? lines.slice(offset) : lines.slice(Math.max(offset - 1, 0), Math.max(offset - 1, 0) + limit);
-    return cap(part.join("\n"));
-  },
-
-  async write_file({ path: f, content, mode = "rewrite" }) {
-    await fs.mkdir(path.dirname(path.resolve(f)), { recursive: true });
-    await (mode === "append" ? fs.appendFile : fs.writeFile)(f, content, "utf8");
-    return `Wrote ${Buffer.byteLength(content)} bytes to ${path.resolve(f)}`;
-  },
-
-  async list_directory({ path: root, depth = 1 }) {
-    const out = [];
-    const walk = async (dir, d, pre) => {
-      let items;
-      try { items = await fs.readdir(dir, { withFileTypes: true }); } catch (e) { out.push(pre + `[${e.code}] ${dir}`); return; }
-      for (const it of items) {
-        if (it.isDirectory()) {
-          out.push(`${pre}d ${it.name}/`);
-          if (d < Math.min(depth, 3)) await walk(path.join(dir, it.name), d + 1, pre + "  ");
-        } else {
-          let size = "";
-          try { size = " " + (await fs.stat(path.join(dir, it.name))).size; } catch {}
-          out.push(`${pre}${it.name}${size}`);
-        }
-      }
-    };
-    await walk(root, 1, "");
-    return cap(out.join("\n"));
-  },
-
-  async search_files({ path: root, name_glob = "*", contains, max_results = 50 }) {
-    const re = new RegExp("^" + name_glob.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$", "i");
-    const needle = contains ? contains.toLowerCase() : null;
-    const hits = [];
-    const walk = async (dir) => {
-      if (hits.length >= max_results) return;
-      let items;
-      try { items = await fs.readdir(dir, { withFileTypes: true }); } catch { return; }
-      for (const it of items) {
-        if (hits.length >= max_results) return;
-        const full = path.join(dir, it.name);
-        if (it.isDirectory()) { await walk(full); continue; }
-        if (!re.test(it.name)) continue;
-        if (needle) {
-          try {
-            if ((await fs.stat(full)).size > 2e6) continue;
-            if (!(await fs.readFile(full, "utf8")).toLowerCase().includes(needle)) continue;
-          } catch { continue; }
-        }
-        hits.push(full);
-      }
-    };
-    await walk(root);
-    return hits.length ? hits.join("\n") : "No matches.";
-  },
-};
+const handlers = { ...browserHandlers, ...makeHandlers({ stop: () => stop() }) };
 
 // ---------- pairing ----------
 async function loadCfg() {
@@ -150,6 +56,7 @@ function stop() {
   clearTimeout(retryTimer);
   console.log("\nGD Link: disconnecting...");
   publishStatus("stopped");
+  stopAllSessions();
   if (activeWs?.readyState === WebSocket.OPEN) {
     activeWs.close(1000, "Stopped by user");
     setTimeout(() => process.exit(0), 1000);
@@ -162,12 +69,12 @@ process.once("SIGTERM", stop);
 function connect(cfg) {
   if (stopping) return;
   publishStatus("connecting");
-  const ws = new WebSocket(`${cfg.hub.replace(/^http/, "ws")}/api/device/ws?id=${cfg.deviceId}&secret=${cfg.secret}&platform=${process.platform}`);
+  const ws = new WebSocket(`${cfg.hub.replace(/^http/, "ws")}/api/device/ws?id=${cfg.deviceId}&secret=${cfg.secret}&platform=${process.platform}&version=${VERSION}`);
   activeWs = ws;
   let timer;
   ws.onopen = () => {
     if (stopping) { ws.close(1000, "Stopped by user"); return; }
-    console.log(new Date().toLocaleTimeString() + " connected as " + cfg.name);
+    console.log(new Date().toLocaleTimeString() + " connected as " + cfg.name + " (GD Link " + VERSION + ")");
     backoff = 1000;
     publishStatus("connected");
     timer = setInterval(() => { try { ws.send("ping"); } catch {} }, 30000);
@@ -177,12 +84,10 @@ function connect(cfg) {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
     if (m.id === undefined) return;
-    try {
-      if (!handlers[m.op]) throw new Error("Unknown op " + m.op);
-      ws.send(JSON.stringify({ id: m.id, ok: true, result: await handlers[m.op](m.args || {}) }));
-    } catch (e) {
-      ws.send(JSON.stringify({ id: m.id, ok: false, error: String(e.message || e) }));
-    }
+    // Answer on the newest connection: a slow tool may finish after a reconnect.
+    const reply = (o) => { const w = ws.readyState === WebSocket.OPEN ? ws : activeWs; try { w?.send(JSON.stringify({ id: m.id, ...o })); } catch {} };
+    try { reply({ ok: true, result: await runTool(handlers, m.op, m.args || {}) }); }
+    catch (e) { reply({ ok: false, error: String(e?.message || e) }); }
   };
   ws.onclose = (e) => {
     console.log(new Date().toLocaleTimeString() + " disconnected (" + e.code + " " + (e.reason || "no reason") + ")");
@@ -224,8 +129,8 @@ async function acquireLock(cfg) {
 
 if (process.argv.includes("--mcp")) {
   // Local mode: an AI app on this PC started us. Never touches the hub, the pairing or the lock.
-  const { version } = JSON.parse((await fs.readFile(new URL("./package.json", import.meta.url), "utf8")).replace(/^\uFEFF/, ""));
-  runLocalMcp(handlers, version);
+  runLocalMcp(makeHandlers({ stop: () => process.exit(0) }), VERSION);
+  process.once("exit", stopAllSessions);
 } else {
   const hub = (process.env.GDLINK_HUB || DEFAULT_HUB).replace(/\/$/, "");
   let cfg = await loadCfg();
