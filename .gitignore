@@ -6,4 +6,5 @@ config.json
 *.zip
 *.token
 .env
-connection-status.jsonpackage-lock.json
+connection-status.json
+package-lock.json
