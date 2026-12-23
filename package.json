@@ -16,7 +16,8 @@
     "screen-tools.mjs",
     "screen-tools.ps1",
     "browser-bridge.mjs",
-    "local-mcp.mjs"
+    "local-mcp.mjs",
+    "tray.ps1"
   ],
   "name": "gd-link",
   "type": "module",
