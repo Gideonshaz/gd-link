@@ -25,7 +25,7 @@ try {
 
 const eq = (a, b) => {
   const x = Buffer.from(String(a || "")), y = Buffer.from(String(b || ""));
-  return x.length === y.length && crypto.timingSafeEqual(x, y);
+  return x.length > 0 && x.length === y.length && crypto.timingSafeEqual(x, y);
 };
 const log = (m) => console.log(new Date().toLocaleTimeString() + " browser bridge: " + m);
 
