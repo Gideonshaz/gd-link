@@ -17,3 +17,8 @@ The GD Link agent can start under Node.js on Android Termux for shell/file tools
 
 ## Chrome extension pairing
 Chrome browser control requires the separately installed, authorized GideonDev Commander Bridge extension. Set `GDLINK_BROWSER_TOKEN` or place a locally generated `browser-pair.json` containing a `token` in `~/.gd-link/`. Never commit real pairing tokens, device secrets, or credentials to this public repository. A previously embedded default browser token was removed; any installation using it should rotate its token.
+
+## Local mode (for an AI app on the same PC)
+`gd-link --mcp` lets an MCP client such as Goose use GD Link's file, command, screen, mouse and keyboard tools directly over stdio. It needs no login, does not contact the hub and only controls the PC it runs on. It can run next to the normal agent. Chrome bridge tools are not included.
+
+In Goose, add a command-line extension with the command `npx --yes --allow-git=all github:Gideonshaz/gd-link --mcp` and a timeout of 300. The AI gets the same access as the signed-in user, so keep tool approval on. Screen tools need a model that can read images.

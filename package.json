@@ -1,12 +1,13 @@
 {
-    "version":  "0.3.3",
+    "version":  "0.4.0",
     "license":  "MIT",
     "files":  [
                   "gd-link.mjs",
                   "file-tools.mjs",
                   "screen-tools.mjs",
                   "screen-tools.ps1",
-                  "browser-bridge.mjs"
+                  "browser-bridge.mjs",
+                  "local-mcp.mjs"
               ],
     "name":  "gd-link",
     "type":  "module",

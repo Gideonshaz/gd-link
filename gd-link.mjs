@@ -7,6 +7,7 @@ import {editBlock, readMultipleFiles} from "./file-tools.mjs";
 import {captureScreen, screenInfo, listWindows, focusWindow, mouseMove, mouseClick, mouseDrag, mouseScroll, typeText, pressKey} from "./screen-tools.mjs";
 import net from "node:net";
 import {bridge, browserHandlers} from "./browser-bridge.mjs";
+import {runLocalMcp} from "./local-mcp.mjs";
 
 const DEFAULT_HUB = "https://gd-link.gideon-shaz.workers.dev";
 const DIR = path.join(os.homedir(), ".gd-link");
@@ -221,13 +222,19 @@ async function acquireLock(cfg) {
   return !(err === "EADDRINUSE" || (WIN && err === "EACCES"));
 }
 
-const hub = (process.env.GDLINK_HUB || DEFAULT_HUB).replace(/\/$/, "");
-let cfg = await loadCfg();
-if (cfg && process.env.GDLINK_HUB && cfg.hub !== hub) cfg = null;
-if (!cfg) cfg = await pair(hub);
-if (!(await acquireLock(cfg))) {
-  console.log("GD Link is already running on this PC as " + cfg.name + " - nothing to do.");
-  process.exit(0);
+if (process.argv.includes("--mcp")) {
+  // Local mode: an AI app on this PC started us. Never touches the hub, the pairing or the lock.
+  const { version } = JSON.parse((await fs.readFile(new URL("./package.json", import.meta.url), "utf8")).replace(/^\uFEFF/, ""));
+  runLocalMcp(handlers, version);
+} else {
+  const hub = (process.env.GDLINK_HUB || DEFAULT_HUB).replace(/\/$/, "");
+  let cfg = await loadCfg();
+  if (cfg && process.env.GDLINK_HUB && cfg.hub !== hub) cfg = null;
+  if (!cfg) cfg = await pair(hub);
+  if (!(await acquireLock(cfg))) {
+    console.log("GD Link is already running on this PC as " + cfg.name + " - nothing to do.");
+    process.exit(0);
+  }
+  bridge.start();
+  connect(cfg);
 }
-bridge.start();
-connect(cfg);
