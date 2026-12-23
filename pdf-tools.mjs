@@ -51,10 +51,17 @@ async function viaBrowser(exe, md, base) {
     const src = path.join(dir, "in.html"), out = path.join(dir, "out.pdf");
     const html = /^\s*(<!doctype|<html)/i.test(md) ? md : toHtml(md);
     await fs.writeFile(src, html.replace(/(<meta charset[^>]*>|<head[^>]*>)/i, `$1<base href="${pathToFileURL(base + path.sep)}">`));
-    await new Promise((resolve, reject) => execFile(exe, ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), `--user-data-dir=${path.join(dir, "profile")}`, "--no-pdf-header-footer", `--print-to-pdf=${out}`, pathToFileURL(src).href],
-      { windowsHide: true, timeout: 40000 }, (e) => (fss.existsSync(out) ? resolve() : reject(e || new Error("no PDF made")))));
-    return await fs.readFile(out);
-  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {}); }
+    let failed = null;
+    await new Promise((resolve) => execFile(exe, ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), `--user-data-dir=${path.join(dir, "profile")}`, "--no-pdf-header-footer", `--print-to-pdf=${out}`, pathToFileURL(src).href],
+      { windowsHide: true, timeout: 40000 }, (e) => { failed = e; resolve(); }));
+    // On Windows the program returns at once and the file follows a moment later.
+    for (let i = 0; i < (failed ? 1 : 150); i++) {
+      const b = await fs.readFile(out).catch(() => null);
+      if (b?.subarray(-32).includes("%%EOF")) return b;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    throw failed || new Error("no PDF made");
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {}); }
 }
 
 // Plain layout for devices without Edge or Chrome (such as the phone).
@@ -153,5 +160,5 @@ export async function writePdf({ path: file, content, operations, output_path })
     }
     await replaceFile(target, Buffer.from(await doc.save()));
   }
-  return `Wrote ${target} (${await pdfPages(target)} page(s), ${(await fs.stat(target)).size} bytes)${lost ? `. ${lost} character(s) such as emoji or Chinese could not be shown and became "?", because this device has no Edge or Chrome.` : ""}`;
+  return `Wrote ${target} (${await pdfPages(target)} page(s), ${(await fs.stat(target)).size} bytes)${lost ? `. ${lost} character(s) such as emoji or Chinese could not be shown and became "?", because Edge or Chrome was not available here.` : ""}`;
 }

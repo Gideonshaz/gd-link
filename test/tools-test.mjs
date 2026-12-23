@@ -74,6 +74,7 @@ try {
   r = await call("write_pdf", { path: f("p.pdf"), output_path: f("q.pdf"), operations: [{ type: "delete", pages: "1" }, { type: "insert", before_page: 1, content: "# New first" }, { type: "insert", source_pdf: f("p.pdf"), source_pages: "1" }] }); P("change pdf", r.t.includes("3 page"), r.t);
   r = await call("read_file", { path: f("q.pdf") }); P("page order", r.t.indexOf("New first") < r.t.indexOf("Second page") && r.t.indexOf("Second page") < r.t.indexOf("Report"), r.t);
   P("changing a pdf needs a new name", (await call("write_pdf", { path: f("p.pdf"), operations: [{ type: "delete", pages: "1" }] })).err);
+  if (WIN) { r = await call("write_pdf", { path: f("u.pdf"), content: "中文 😀" }); P("Edge or Chrome makes the PDF", !r.err && !r.t.includes("could not be shown"), r.t); }
   // pictures and web pages
   fs.writeFileSync(f("i.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64")); r = await call("read_file", { path: f("i.png") }); P("read picture", r.img?.mimeType === "image/png", r.t);
   const web = http.createServer((q, s) => { if (q.url === "/no") { s.statusCode = 404; return s.end("x"); } s.setHeader("content-type", "text/html; charset=utf-8"); s.end("<html><head><title>T</title><script>bad()</script></head><body><h1>Hi</h1><p>A &amp; B</p><ul><li>one</li></ul></body></html>"); }).listen(0, "127.0.0.1"); await sleep(100);
