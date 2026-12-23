@@ -147,7 +147,7 @@ class Bridge {
     const srv = net.createServer({ allowHalfOpen: false }, (s) => this.client(s));
     srv.on("error", (e) => {
       this.error = `port ${PORT} unavailable: ${e.code || e.message}` +
-        (e.code === "EADDRINUSE" ? " (the old GideonDev Commander still owns it - stop it and this takes over within 10s)" : "");
+        (e.code === "EADDRINUSE" ? " (another program is using it)" : "");
       log(this.error + " - retrying in 10s");
       setTimeout(() => { try { srv.close(); } catch {} ; srv.listen(PORT, "127.0.0.1"); }, 10000).unref?.();
     });
@@ -274,7 +274,7 @@ class Bridge {
 }
 
 export const bridge = new Bridge();
-bridge.start();
+// started by gd-link.mjs once it owns the single-instance lock
 
 // ---------- tools the hub can call ----------
 // name -> [extension command, timeout seconds]

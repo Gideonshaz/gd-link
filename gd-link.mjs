@@ -5,7 +5,8 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import {editBlock, readMultipleFiles} from "./file-tools.mjs";
 import {captureScreen, screenInfo, listWindows, focusWindow, mouseMove, mouseClick, mouseDrag, mouseScroll, typeText, pressKey} from "./screen-tools.mjs";
-import {browserHandlers} from "./browser-bridge.mjs";
+import net from "node:net";
+import {bridge, browserHandlers} from "./browser-bridge.mjs";
 
 const DEFAULT_HUB = "https://gd-link.gideon-shaz.workers.dev";
 const DIR = path.join(os.homedir(), ".gd-link");
@@ -188,14 +189,45 @@ function connect(cfg) {
     if (activeWs === ws) activeWs = null;
     if (stopping) return;
     publishStatus("disconnected");
+    if (e.reason === "replaced") {
+      // Another copy signed in as this PC. Don't fight it at 1s intervals.
+      backoff = 30000;
+      console.log("Another GD Link is running as " + cfg.name + " - close the extra one. Retrying in 30s.");
+    }
     retryTimer = setTimeout(() => connect(cfg), backoff);
     backoff = Math.min(backoff * 2, 30000);
   };
   ws.onerror = () => {};
 }
 
+// ---------- one agent per PC ----------
+// The OS drops the pipe/socket when the owner dies, so there is no stale lock on Windows.
+async function acquireLock(cfg) {
+  const id = String(cfg.deviceId).replace(/[^\w-]/g, "");
+  const addr = WIN ? `\\\\.\\pipe\\gd-link-${id}` : path.join(DIR, `agent-${id}.sock`);
+  const listen = () => new Promise((resolve) => {
+    const s = net.createServer((c) => c.destroy());
+    s.on("error", (e) => resolve(e.code || "ERR"));
+    s.listen(addr, () => { s.unref(); resolve(null); });
+  });
+  let err = await listen();
+  if (!WIN && err === "EADDRINUSE") {
+    const alive = await new Promise((resolve) => {
+      const c = net.connect(addr, () => { c.destroy(); resolve(true); });
+      c.on("error", () => resolve(false));
+    });
+    if (!alive) { await fs.rm(addr, { force: true }); err = await listen(); }
+  }
+  return !(err === "EADDRINUSE" || (WIN && err === "EACCES"));
+}
+
 const hub = (process.env.GDLINK_HUB || DEFAULT_HUB).replace(/\/$/, "");
 let cfg = await loadCfg();
 if (cfg && process.env.GDLINK_HUB && cfg.hub !== hub) cfg = null;
 if (!cfg) cfg = await pair(hub);
+if (!(await acquireLock(cfg))) {
+  console.log("GD Link is already running on this PC as " + cfg.name + " - nothing to do.");
+  process.exit(0);
+}
+bridge.start();
 connect(cfg);
